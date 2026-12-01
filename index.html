@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>nmn.exe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root { --g:#33ff66; --dim:#1c8f3c; --red:#ff3b3b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { background:#000; min-height:100%; }
+  body {
+    color:var(--g);
+    font-family:'VT323', ui-monospace, Menlo, Consolas, monospace;
+    font-size:clamp(21px, 5.8vw, 30px);
+    line-height:1.25;
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #term {
+    max-width:760px; margin:0 auto;
+    padding:max(22px, env(safe-area-inset-top)) 18px 45vh;
+    white-space:pre-wrap; word-break:break-word;
+    text-shadow:0 0 6px rgba(51,255,102,.55);
+  }
+  .line { min-height:1.25em; }
+  .dim  { color:var(--dim); text-shadow:none; }
+  .big  { font-size:2.15em; line-height:1.02; letter-spacing:.03em; margin:.1em 0; }
+  .red  { color:var(--red); text-shadow:0 0 8px rgba(255,59,59,.7); }
+  .cursor {
+    display:inline-block; width:.55em; height:1em; margin-left:1px;
+    background:currentColor; vertical-align:-.12em;
+    box-shadow:0 0 8px currentColor;
+    animation:blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity:0; } }
+
+  .flash { animation:flash .14s steps(1) 7; }
+  @keyframes flash { 50% { color:#000; background:var(--g); text-shadow:none; } }
+
+  .glitch { animation:glitch .09s steps(2) 8; }
+  @keyframes glitch {
+    0%   { transform:translate(0,0);    text-shadow:-3px 0 #ff00ea, 3px 0 #00e5ff; }
+    50%  { transform:translate(-3px,1px); text-shadow:3px 0 #ff00ea, -3px 0 #00e5ff; }
+    100% { transform:translate(2px,-1px); text-shadow:-2px 0 #ff00ea, 2px 0 #00e5ff; }
+  }
+
+  body.alarm { animation:alarm .12s steps(1) 4; }
+  @keyframes alarm { 50% { background:#3a0000; } }
+
+  /* CRT scanlines + vignette */
+  body::before {
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:2;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px);
+  }
+  body::after {
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:3;
+    background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.8));
+    animation:flicker 4s infinite;
+  }
+  @keyframes flicker { 0%,100% { opacity:1; } 48% { opacity:.92; } 50% { opacity:1; } 52% { opacity:.95; } }
+
+  #replay {
+    display:none; margin-top:1.4em;
+    font:inherit; font-size:.85em; color:var(--dim);
+    background:none; border:1px dashed var(--dim); padding:.25em .7em;
+    cursor:pointer; position:relative; z-index:4;
+  }
+  #replay.show { display:inline-block; }
+</style>
+</head>
+<body>
+<div id="term"></div>
+
+<script>
+(() => {
+  const term = document.getElementById('term');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+
+  const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+  const scroll = () => window.scrollTo({ top: document.body.scrollHeight });
+
+  function newLine(cls) {
+    const d = document.createElement('div');
+    d.className = 'line ' + (cls || '');
+    term.appendChild(d);
+    d.appendChild(cursor);
+    scroll();
+    return d;
+  }
+
+  async function type(text, { cls = '', speed = 45, prompt = false } = {}) {
+    const d = newLine(cls);
+    const t = document.createTextNode('');
+    d.insertBefore(t, cursor);
+    if (prompt) { t.data = '> '; await sleep(250); }
+    for (const ch of text) {
+      t.data += ch;
+      await sleep(speed + Math.random() * speed * 0.7);
+    }
+    scroll();
+    return d;
+  }
+
+  function instant(text, cls) {
+    const d = newLine(cls);
+    d.insertBefore(document.createTextNode(text), cursor);
+    scroll();
+    return d;
+  }
+
+  async function dots(line, n, ms) {
+    for (let i = 0; i < n; i++) {
+      await sleep(ms);
+      line.insertBefore(document.createTextNode('.'), cursor);
+    }
+  }
+
+  async function progress(total) {
+    const d = newLine('');
+    const t = document.createTextNode('');
+    d.insertBefore(t, cursor);
+    const W = 16;
+    for (let i = 0; i <= W; i++) {
+      t.data = '[' + '█'.repeat(i) + '░'.repeat(W - i) + '] ' + Math.round(i / W * 100) + '%';
+      // stall a little around 70% for drama
+      await sleep(i === 11 ? 700 : total / W);
+    }
+  }
+
+  async function run() {
+    term.innerHTML = '';
+    document.getElementById('replay')?.remove();
+
+    // wait for the pixel font (max 1.2s) so the first lines don't jump
+    try { await Promise.race([document.fonts.ready, sleep(1200)]); } catch (e) {}
+    await sleep(300);
+
+    // quick boot noise
+    for (const l of [
+      '[boot] mounting /dev/nmn ............ ok',
+      '[boot] loading vibes.dll ............ ok',
+      '[boot] bypassing chill.sys .......... ok'
+    ]) { instant(l, 'dim'); await sleep(200); }
+    await sleep(600);
+    instant('');
+
+    await type('hello nmn', { prompt: true, speed: 95 });
+    await sleep(900);
+    instant('');
+
+    await type('nmn.exe version 6.9', { speed: 35 });
+    const s = await type('status: wait for it', { speed: 45 });
+    await dots(s, 4, 650);
+    await sleep(800);
+    instant('');
+
+    instant('LEGENDARY', 'big flash');
+    buzz([80, 60, 80]);
+    await sleep(1700);
+    instant('');
+
+    await type('sudo system.update --force', { prompt: true, speed: 50 });
+    await progress(1800);
+    await type('SYSTEM UPDATE: COMPLETE', { speed: 30 });
+    await sleep(1000);
+    instant('');
+
+    await type('YOUR BUTT', { speed: 85 });
+    await sleep(800);
+    const bomb = await type('YOUR BUTT IS THE BOMB', { speed: 55, cls: 'big' });
+    bomb.classList.add('glitch');
+    buzz(220);
+    await sleep(1200);
+    instant('');
+
+    await type('THERE WILL BE', { speed: 70 });
+    await sleep(550);
+    await type('NO SURVIVORS.', { speed: 120, cls: 'big' });
+    await sleep(1600);
+    instant('');
+
+    document.body.classList.remove('alarm'); void document.body.offsetWidth;
+    document.body.classList.add('alarm');
+    buzz([40, 40, 40, 40, 40]);
+    await type('ERROR 404:', { speed: 40, cls: 'red' });
+    await type('SERIOUSNESS NOT FOUND.', { speed: 40, cls: 'red' });
+    await sleep(1100);
+    instant('');
+
+    await type('PLEASE TRY AGAIN', { speed: 55 });
+    await sleep(900);
+    const never = await type('NEVER', { speed: 170 });
+    await dots(never, 3, 500);
+
+    await sleep(1500);
+    const btn = document.createElement('button');
+    btn.id = 'replay';
+    btn.textContent = '> run again';
+    btn.onclick = run;
+    term.appendChild(btn);
+    requestAnimationFrame(() => btn.classList.add('show'));
+    scroll();
+  }
+
+  run();
+})();
+</script>
+</body>
+</html>
