@@ -144,9 +144,9 @@
 
     // quick boot noise
     for (const l of [
-      '[boot] mounting /dev/nmn ............ ok',
-      '[boot] loading vibes.dll ............ ok',
-      '[boot] bypassing chill.sys .......... ok'
+      '[boot] mount /dev/nmn ...... ok',
+      '[boot] load vibes.dll ...... ok',
+      '[boot] skip chill.sys ...... ok'
     ]) { instant(l, 'dim'); await sleep(200); }
     await sleep(600);
     instant('');
@@ -156,8 +156,14 @@
     instant('');
 
     await type('nmn.exe version 6.9', { speed: 35 });
+    await sleep(600);
+    const legen = await type('LEGEN', { speed: 110 });
+    await dots(legen, 3, 450);
+    await sleep(500);
     const s = await type('status: wait for it', { speed: 45 });
-    await dots(s, 4, 650);
+    await dots(s, 3, 650);
+    await sleep(900);
+    await type('DARY', { speed: 130 });
     await sleep(800);
     instant('');
 
